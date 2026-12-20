@@ -1,0 +1,42 @@
+# Local development stack: API + worker + Redis.
+#   docker compose up --build
+#   ERROR_RATE=0.5 docker compose up --build   # simulate a bad release
+
+x-app: &app
+  build: .
+  image: orderflow:local
+  environment: &app-env
+    REDIS_URL: redis://redis:6379/0
+    APP_VERSION: local
+  depends_on:
+    redis:
+      condition: service_healthy
+
+services:
+  api:
+    <<: *app
+    environment:
+      <<: *app-env
+      ERROR_RATE: ${ERROR_RATE:-0}
+      LATENCY_MS: ${LATENCY_MS:-0}
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/readyz', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 5
+
+  worker:
+    <<: *app
+    command: ["python", "-m", "orderflow.worker"]
+    ports:
+      - "9100:9100"
+
+  redis:
+    image: redis:7-alpine
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 2s
+      timeout: 2s
+      retries: 10
