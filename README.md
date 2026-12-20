@@ -1,0 +1,92 @@
+# orderflow-app
+
+A small order service used as the workload for a GitOps platform project.
+It is deliberately simple; what matters is that it is **observable** and that
+it can be **broken on purpose**.
+
+```
+client ──POST /orders──▶ API (FastAPI) ──LPUSH──▶ Redis ──BRPOP──▶ worker
+                          │                                         │
+                          └── /metrics :8000                        └── /metrics :9100
+```
+
+Deployment manifests live in a separate repository:
+[orderflow-gitops](https://github.com/lvtchuai/orderflow-gitops).
+
+## Run it
+
+Requires Docker.
+
+```bash
+docker compose up --build
+
+curl -X POST localhost:8000/orders \
+  -H 'content-type: application/json' -d '{"item":"book","quantity":2}'
+curl localhost:8000/orders/<id>     # status goes pending -> processing -> done
+curl localhost:8000/metrics         # API metrics
+curl localhost:9100/metrics         # worker metrics
+```
+
+## Endpoints
+
+| Endpoint | Purpose |
+|---|---|
+| `POST /orders` | Accept an order and queue it (returns `202`) |
+| `GET /orders/{id}` | Read an order and its status |
+| `GET /healthz` | Liveness: the process is up |
+| `GET /readyz` | Readiness: Redis is reachable |
+| `GET /metrics` | Prometheus metrics |
+
+## Simulating a bad release
+
+| Variable | Effect |
+|---|---|
+| `ERROR_RATE` | Fraction of `/orders` requests that return `500` (0 to 1) |
+| `LATENCY_MS` | Delay added to every `/orders` request |
+
+```bash
+ERROR_RATE=0.5 docker compose up --build
+```
+
+Health and metrics endpoints are never affected, so the pod stays "healthy"
+while users see errors. That is the situation the canary analysis has to catch.
+
+## Metrics
+
+| Metric | Type | Service |
+|---|---|---|
+| `http_requests_total{method,path,status}` | counter | API |
+| `http_request_duration_seconds{method,path}` | histogram | API |
+| `orders_created_total` | counter | API |
+| `orders_processed_total{result}` | counter | worker |
+| `order_processing_duration_seconds` | histogram | worker |
+| `orders_queue_depth` | gauge | worker |
+| `app_info{service,version}` | gauge | both |
+
+## Design decisions
+
+- **One image, two commands.** The API and the worker ship in the same image,
+  so there is one build, one scan and one version to promote.
+- **`path` label uses the route template**, not the raw URL, to keep metric
+  cardinality bounded.
+- **Probes and scrapes are excluded from request metrics**, so they do not
+  dilute the error rate or the latency histogram.
+- **Liveness does not check Redis.** If it did, a Redis outage would restart
+  every API pod and make recovery slower. Readiness checks Redis instead.
+- **The worker handles `SIGTERM`**: it finishes the order in hand, then exits.
+
+## Known limitations
+
+- The queue uses `BRPOP`, so an order is lost if the worker is killed
+  (`SIGKILL`, OOM) while processing it. A reliable queue would move the id to
+  a processing list with `BLMOVE` and re-queue it on failure.
+- Redis is the only datastore and has no persistence configured.
+
+## Development
+
+```bash
+make venv    # create .venv (needs uv)
+make test
+make lint
+make lock    # re-pin dependencies after editing requirements*.in
+```
