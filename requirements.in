@@ -1,0 +1,5 @@
+# Direct runtime dependencies. Edit this file, then run `make lock`.
+fastapi
+uvicorn
+redis
+prometheus-client

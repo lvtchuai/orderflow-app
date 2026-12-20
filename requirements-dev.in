@@ -1,0 +1,6 @@
+# Test and lint tools. Kept out of the production image.
+-c requirements.txt
+pytest
+httpx2
+fakeredis
+ruff
