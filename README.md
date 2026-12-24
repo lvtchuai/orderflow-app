@@ -1,5 +1,7 @@
 # orderflow-app
 
+[![ci](https://github.com/lvtchuai/orderflow-app/actions/workflows/ci.yml/badge.svg)](https://github.com/lvtchuai/orderflow-app/actions/workflows/ci.yml)
+
 A small order service used as the workload for a GitOps platform project.
 It is deliberately simple; what matters is that it is **observable** and that
 it can be **broken on purpose**.
@@ -62,6 +64,20 @@ while users see errors. That is the situation the canary analysis has to catch.
 | `order_processing_duration_seconds` | histogram | worker |
 | `orders_queue_depth` | gauge | worker |
 | `app_info{service,version}` | gauge | both |
+
+## CI pipeline
+
+Defined in [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
+
+| Job | Runs on | What it does |
+|---|---|---|
+| lint and test | every pull request and push to `main` | `ruff`, `pytest` |
+| build and scan image | after tests pass | builds the image, boots it and calls `/healthz`, scans it with Trivy |
+| publish image | push to `main` only | pushes `ghcr.io/lvtchuai/orderflow-app:<git sha>` for amd64 and arm64 |
+
+- The scan fails the build on HIGH or CRITICAL vulnerabilities that have a fix.
+- Images are tagged with the commit SHA only. There is no `latest`.
+- Actions are pinned to commit SHAs, and only the publish job can write packages.
 
 ## Design decisions
 
