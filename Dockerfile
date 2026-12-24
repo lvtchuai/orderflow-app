@@ -7,7 +7,10 @@ ENV PATH="/opt/venv/bin:$PATH"
 # Dependencies are copied before the code so this layer stays cached
 # until requirements.txt changes.
 COPY requirements.txt .
-RUN pip install --no-cache-dir -r requirements.txt
+# pip removes itself afterwards: the app never installs anything at runtime,
+# and the libraries bundled inside pip showed up as HIGH findings in Trivy.
+RUN pip install --no-cache-dir -r requirements.txt \
+ && pip uninstall --yes pip
 
 # --- runtime stage: only the virtualenv and the app code, no pip cache ---
 FROM python:3.13-slim
@@ -16,7 +19,9 @@ ENV APP_VERSION=${APP_VERSION} \
     PATH="/opt/venv/bin:$PATH" \
     PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1
-RUN groupadd --system --gid 10001 app \
+# The base image ships its own pip; remove it for the same reason as above.
+RUN /usr/local/bin/pip uninstall --yes --root-user-action=ignore pip \
+ && groupadd --system --gid 10001 app \
  && useradd --system --uid 10001 --gid app --no-create-home app
 WORKDIR /app
 COPY --from=builder /opt/venv /opt/venv
