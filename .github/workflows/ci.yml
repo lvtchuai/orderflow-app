@@ -108,3 +108,68 @@ jobs:
             type=gha
             type=gha,scope=multiarch
           cache-to: type=gha,scope=multiarch,mode=max
+
+  deploy-dev:
+    name: update dev in gitops repo
+    # Deploying means changing Git, not touching the cluster: this job writes
+    # the new image tag to the gitops repository and Argo CD does the rest.
+    if: github.event_name == 'push'
+    needs: publish
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    # One run at a time, and never cancelled, so two merges in a row are both
+    # recorded and cannot push over each other.
+    concurrency:
+      group: gitops-dev
+      cancel-in-progress: false
+    # This job needs nothing from this repository's token. Its only access is
+    # the deploy key below, which can write to one repository and nothing else.
+    permissions: {}
+    env:
+      GITOPS_REPOSITORY: lvtchuai/orderflow-gitops
+      VALUES_FILE: envs/dev/values.yaml
+      TAG: ${{ github.sha }}
+      SOURCE_URL: ${{ github.server_url }}/${{ github.repository }}/commit/${{ github.sha }}
+    steps:
+      - name: Check out the gitops repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ${{ env.GITOPS_REPOSITORY }}
+          ref: main
+          ssh-key: ${{ secrets.GITOPS_DEPLOY_KEY }}
+
+      - name: Set the dev image tag
+        shell: bash
+        run: |
+          set -euo pipefail
+          # Replace the value of the single "  tag:" line and keep the rest of
+          # the file, comments included, exactly as it is.
+          sed -i -E "s|^(  tag: ).*$|\1${TAG}|" "$VALUES_FILE"
+          if [ "$(grep -c "^  tag: ${TAG}$" "$VALUES_FILE")" != "1" ]; then
+            echo "Expected exactly one image tag line set to ${TAG} in ${VALUES_FILE}" >&2
+            exit 1
+          fi
+          git diff --stat
+
+      - name: Commit and push
+        shell: bash
+        run: |
+          set -euo pipefail
+          if git diff --quiet; then
+            echo "dev already runs ${TAG}; nothing to do."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit --quiet --all \
+            --message "deploy(dev): orderflow-app ${TAG:0:7}" \
+            --message "Source: ${SOURCE_URL}"
+          # Someone else may have pushed in the meantime: rebase and try again.
+          for _ in 1 2 3; do
+            if git push origin HEAD:main; then
+              exit 0
+            fi
+            git pull --rebase origin main
+          done
+          echo "Could not push to ${GITOPS_REPOSITORY} after 3 attempts" >&2
+          exit 1

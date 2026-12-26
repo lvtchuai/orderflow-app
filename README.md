@@ -74,10 +74,12 @@ Defined in [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
 | lint and test | every pull request and push to `main` | `ruff`, `pytest` |
 | build and scan image | after tests pass | builds the image, boots it and calls `/healthz`, scans it with Trivy |
 | publish image | push to `main` only | pushes `ghcr.io/lvtchuai/orderflow-app:<git sha>` for amd64 and arm64 |
+| update dev in gitops repo | push to `main` only | writes the new image tag to [orderflow-gitops](https://github.com/lvtchuai/orderflow-gitops); Argo CD then deploys it to `dev` |
 
 - The scan fails the build on HIGH or CRITICAL vulnerabilities that have a fix.
 - Images are tagged with the commit SHA only. There is no `latest`.
 - Actions are pinned to commit SHAs, and only the publish job can write packages.
+- CI never talks to the cluster. The last job only commits to the gitops repository, using a deploy key that can write to that one repository.
 
 ## Design decisions
 
