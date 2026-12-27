@@ -19,6 +19,8 @@ class Settings:
     latency_ms: int
     # Simulated work per order in the worker.
     worker_process_ms: int
+    # How long an order stays readable after it is created.
+    order_ttl_seconds: int
     worker_metrics_port: int
 
 
@@ -42,5 +44,6 @@ def get_settings() -> Settings:
         error_rate=_number("ERROR_RATE", 0, 0, 1),
         latency_ms=int(_number("LATENCY_MS", 0, 0, 60_000)),
         worker_process_ms=int(_number("WORKER_PROCESS_MS", 200, 0, 60_000)),
+        order_ttl_seconds=int(_number("ORDER_TTL_SECONDS", 86_400, 60, 2_592_000)),
         worker_metrics_port=int(_number("WORKER_METRICS_PORT", 9100, 1, 65_535)),
     )

@@ -114,7 +114,7 @@ orders = APIRouter(prefix="/orders", dependencies=[Depends(inject_faults)])
 
 
 @orders.post("", status_code=202)
-async def create_order(order: OrderIn, r: RedisDep):
+async def create_order(order: OrderIn, r: RedisDep, settings: SettingsDep):
     order_id = uuid.uuid4().hex
     # Save the order and queue it in one transaction, so there is never a
     # queued id without an order behind it.
@@ -129,6 +129,8 @@ async def create_order(order: OrderIn, r: RedisDep):
                 "created_at": now_iso(),
             },
         )
+        # Orders expire, so Redis does not grow without bound.
+        pipe.expire(order_key(order_id), settings.order_ttl_seconds)
         pipe.lpush(QUEUE_KEY, order_id)
         await pipe.execute()
     ORDERS_CREATED.inc()

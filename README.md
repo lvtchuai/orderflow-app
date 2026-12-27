@@ -46,6 +46,8 @@ curl localhost:9100/metrics         # worker metrics
 | `ERROR_RATE` | Fraction of `/orders` requests that return `500` (0 to 1) |
 | `LATENCY_MS` | Delay added to every `/orders` request |
 
+Other settings: `ORDER_TTL_SECONDS` (default 86400) is how long an order stays readable before Redis removes it.
+
 ```bash
 ERROR_RATE=0.5 docker compose up --build
 ```
@@ -99,6 +101,7 @@ Defined in [`.github/workflows/ci.yml`](.github/workflows/ci.yml).
   (`SIGKILL`, OOM) while processing it. A reliable queue would move the id to
   a processing list with `BLMOVE` and re-queue it on failure.
 - Redis is the only datastore and has no persistence configured.
+- Orders expire after `ORDER_TTL_SECONDS`; this is a queue demo, not a system of record.
 
 ## Development
 
