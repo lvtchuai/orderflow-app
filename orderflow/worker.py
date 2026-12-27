@@ -47,6 +47,12 @@ class Worker:
     def process(self, order_id: str) -> None:
         start = time.perf_counter()
         key = order_key(order_id)
+        # The order may have expired while it waited in the queue. Writing to
+        # it now would create a new record that never expires.
+        if not self.redis.exists(key):
+            ORDERS_PROCESSED.labels("expired").inc()
+            log.warning("order expired before processing", extra={"order_id": order_id})
+            return
         try:
             self.redis.hset(key, "status", "processing")
             time.sleep(self.settings.worker_process_ms / 1000)

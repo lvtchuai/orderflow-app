@@ -87,3 +87,28 @@ def test_metrics_use_route_template_and_skip_probes(client):
     assert 'path="/orders/{order_id}"' in lines
     assert order_id not in lines
     assert "/healthz" not in lines
+
+
+def test_order_expires(client, sync_redis):
+    order_id = client.post("/orders", json={"item": "book", "quantity": 1}).json()["id"]
+
+    ttl = sync_redis.ttl(order_key(order_id))
+
+    assert 0 < ttl <= get_settings().order_ttl_seconds
+
+
+def test_worker_keeps_the_expiry(client, sync_redis):
+    order_id = client.post("/orders", json={"item": "pen", "quantity": 1}).json()["id"]
+    worker = Worker(sync_redis, replace(get_settings(), worker_process_ms=0))
+
+    worker.process(sync_redis.rpop(QUEUE_KEY))
+
+    assert sync_redis.ttl(order_key(order_id)) > 0
+
+
+def test_worker_skips_an_order_that_already_expired(sync_redis):
+    worker = Worker(sync_redis, replace(get_settings(), worker_process_ms=0))
+
+    worker.process("gone")
+
+    assert not sync_redis.exists(order_key("gone"))
