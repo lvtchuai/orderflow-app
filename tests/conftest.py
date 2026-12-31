@@ -1,3 +1,7 @@
+import io
+import json
+import logging
+
 import fakeredis
 import pytest
 from fastapi.testclient import TestClient
@@ -6,6 +10,7 @@ from opentelemetry.sdk.trace.export import SimpleSpanProcessor
 from opentelemetry.sdk.trace.export.in_memory_span_exporter import InMemorySpanExporter
 
 from orderflow.api import app, get_redis
+from orderflow.logs import JsonFormatter
 from orderflow.tracing import build_provider, instrument_api
 
 # Tests run with tracing on, but spans are kept in memory instead of being
@@ -44,3 +49,15 @@ def client(server):
     with TestClient(app) as test_client:
         yield test_client
     app.dependency_overrides.clear()
+
+
+@pytest.fixture
+def log_lines():
+    """The log lines written during one test, parsed from the JSON output."""
+    stream = io.StringIO()
+    handler = logging.StreamHandler(stream)
+    handler.setFormatter(JsonFormatter("test", "test"))
+    root = logging.getLogger()
+    root.addHandler(handler)
+    yield lambda: [json.loads(line) for line in stream.getvalue().splitlines()]
+    root.removeHandler(handler)
