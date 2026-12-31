@@ -19,6 +19,7 @@ from orderflow.config import Settings, get_settings
 from orderflow.logs import setup_logging
 from orderflow.metrics import APP_INFO
 from orderflow.store import QUEUE_KEY, now_iso, order_key
+from orderflow.tracing import instrument_api, setup_tracing
 
 setup_logging("api", get_settings().app_version, get_settings().log_level)
 log = logging.getLogger("orderflow.api")
@@ -53,6 +54,8 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(title="orderflow", lifespan=lifespan)
+if setup_tracing("api", get_settings().app_version):
+    instrument_api(app)
 
 
 def get_redis(request: Request) -> redis.Redis:

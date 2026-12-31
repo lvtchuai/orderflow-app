@@ -8,18 +8,75 @@ anyio==4.16.0
     # via
     #   fastapi
     #   starlette
+asgiref==3.14.0
+    # via opentelemetry-instrumentation-asgi
 click==8.5.1
     # via uvicorn
 fastapi==0.168.3
     # via -r requirements.in
+googleapis-common-protos==1.76.0
+    # via opentelemetry-exporter-otlp-proto-grpc
+grpcio==1.86.1
+    # via opentelemetry-exporter-otlp-proto-grpc
 h11==0.16.0
     # via uvicorn
 idna==3.22
     # via anyio
 opentelemetry-api==1.46.2
-    # via fastapi
+    # via
+    #   fastapi
+    #   opentelemetry-exporter-otlp-proto-grpc
+    #   opentelemetry-instrumentation
+    #   opentelemetry-instrumentation-asgi
+    #   opentelemetry-instrumentation-fastapi
+    #   opentelemetry-instrumentation-redis
+    #   opentelemetry-sdk
+    #   opentelemetry-semantic-conventions
+opentelemetry-exporter-otlp-common==0.67b2
+    # via opentelemetry-exporter-otlp-proto-grpc
+opentelemetry-exporter-otlp-proto-common==1.46.2
+    # via opentelemetry-exporter-otlp-proto-grpc
+opentelemetry-exporter-otlp-proto-grpc==1.46.2
+    # via -r requirements.in
+opentelemetry-instrumentation==0.67b2
+    # via
+    #   opentelemetry-instrumentation-asgi
+    #   opentelemetry-instrumentation-fastapi
+    #   opentelemetry-instrumentation-redis
+opentelemetry-instrumentation-asgi==0.67b2
+    # via opentelemetry-instrumentation-fastapi
+opentelemetry-instrumentation-fastapi==0.67b2
+    # via -r requirements.in
+opentelemetry-instrumentation-redis==0.67b2
+    # via -r requirements.in
+opentelemetry-proto==1.46.2
+    # via
+    #   opentelemetry-exporter-otlp-proto-common
+    #   opentelemetry-exporter-otlp-proto-grpc
+opentelemetry-sdk==1.46.2
+    # via
+    #   -r requirements.in
+    #   opentelemetry-exporter-otlp-common
+    #   opentelemetry-exporter-otlp-proto-grpc
+opentelemetry-semantic-conventions==0.67b2
+    # via
+    #   opentelemetry-instrumentation
+    #   opentelemetry-instrumentation-asgi
+    #   opentelemetry-instrumentation-fastapi
+    #   opentelemetry-instrumentation-redis
+    #   opentelemetry-sdk
+opentelemetry-util-http==0.67b2
+    # via
+    #   opentelemetry-instrumentation-asgi
+    #   opentelemetry-instrumentation-fastapi
+packaging==26.4
+    # via opentelemetry-instrumentation
 prometheus-client==0.27.0
     # via -r requirements.in
+protobuf==7.37.1
+    # via
+    #   googleapis-common-protos
+    #   opentelemetry-proto
 pydantic==2.14.4
     # via fastapi
 pydantic-core==2.50.5
@@ -32,7 +89,11 @@ typing-extensions==4.16.0
     # via
     #   anyio
     #   fastapi
+    #   grpcio
     #   opentelemetry-api
+    #   opentelemetry-exporter-otlp-proto-grpc
+    #   opentelemetry-sdk
+    #   opentelemetry-semantic-conventions
     #   pydantic
     #   pydantic-core
     #   typing-inspection
@@ -42,3 +103,7 @@ typing-inspection==0.4.5
     #   pydantic
 uvicorn==0.58.0
     # via -r requirements.in
+wrapt==2.5.2
+    # via
+    #   opentelemetry-instrumentation
+    #   opentelemetry-instrumentation-redis
