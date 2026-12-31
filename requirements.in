@@ -3,3 +3,10 @@ fastapi
 uvicorn
 redis
 prometheus-client
+# Tracing. The SDK creates spans, the exporter sends them over OTLP gRPC,
+# and the two instrumentation packages create spans for HTTP requests and
+# Redis calls without code changes in the handlers.
+opentelemetry-sdk
+opentelemetry-exporter-otlp-proto-grpc
+opentelemetry-instrumentation-fastapi
+opentelemetry-instrumentation-redis

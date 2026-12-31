@@ -1,33 +1,11 @@
 from dataclasses import replace
 
-import fakeredis
 import pytest
-from fastapi.testclient import TestClient
 
-from orderflow.api import app, get_redis
+from orderflow.api import app
 from orderflow.config import get_settings
 from orderflow.store import QUEUE_KEY, order_key
 from orderflow.worker import Worker
-
-
-@pytest.fixture
-def server():
-    """One in-memory Redis shared by the API (async) and the worker (sync)."""
-    return fakeredis.FakeServer()
-
-
-@pytest.fixture
-def sync_redis(server):
-    return fakeredis.FakeRedis(server=server, decode_responses=True)
-
-
-@pytest.fixture
-def client(server):
-    fake = fakeredis.FakeAsyncRedis(server=server, decode_responses=True)
-    app.dependency_overrides[get_redis] = lambda: fake
-    with TestClient(app) as test_client:
-        yield test_client
-    app.dependency_overrides.clear()
 
 
 def metric_lines(client, name):
