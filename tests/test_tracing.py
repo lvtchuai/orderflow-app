@@ -1,3 +1,4 @@
+import logging
 from dataclasses import replace
 
 from opentelemetry.trace import SpanKind, StatusCode
@@ -99,3 +100,35 @@ def test_order_without_trace_context_starts_a_new_trace(sync_redis, spans):
 
     assert by_name(spans)["process order"].parent is None
     assert sync_redis.hget(order_key("old"), "status") == "done"
+
+
+def line(log_lines, msg):
+    return next(entry for entry in log_lines() if entry["msg"] == msg)
+
+
+def test_request_log_line_carries_the_trace_id(client, spans, log_lines):
+    client.post("/orders", json={"item": "book", "quantity": 1})
+
+    request = by_name(spans)["POST /orders"]
+    entry = line(log_lines, "request")
+    assert entry["trace_id"] == format(request.context.trace_id, "032x")
+    assert entry["span_id"] == format(request.context.span_id, "016x")
+
+
+def test_api_and_worker_log_lines_share_one_trace_id(client, sync_redis, log_lines):
+    client.post("/orders", json={"item": "pen", "quantity": 1})
+    worker = Worker(sync_redis, replace(get_settings(), worker_process_ms=0))
+
+    worker.process(sync_redis.rpop(QUEUE_KEY))
+
+    api_line, worker_line = line(log_lines, "request"), line(log_lines, "order processed")
+    assert api_line["trace_id"] == worker_line["trace_id"]
+    assert api_line["span_id"] != worker_line["span_id"]
+
+
+def test_log_line_outside_a_trace_has_no_trace_id(log_lines):
+    logging.getLogger("orderflow.test").info("startup")
+
+    entry = line(log_lines, "startup")
+    assert "trace_id" not in entry
+    assert "span_id" not in entry

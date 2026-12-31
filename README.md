@@ -90,6 +90,14 @@ orderflow-worker      HSET                0.1 ms
 orderflow-worker      HSET                0.4 ms
 ```
 
+Every log line written while a request or an order is handled carries the
+`trace_id` and `span_id` of the span it was written in, so a log line leads
+to its trace and a trace leads to its log lines:
+
+```json
+{"level": "INFO", "msg": "order processed", "service": "worker", "order_id": "6f1c...", "trace_id": "a593503ddf0e2dfbb47286d643978c9f", "span_id": "5b0e..."}
+```
+
 Probes, metric scrapes and the worker's polling of the queue produce no
 traces: the three ops paths are excluded, and a sampler drops Redis calls
 that are not part of a request or an order.
