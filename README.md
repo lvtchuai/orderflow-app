@@ -67,6 +67,33 @@ while users see errors. That is the situation the canary analysis has to catch.
 | `orders_queue_depth` | gauge | worker |
 | `app_info{service,version}` | gauge | both |
 
+## Tracing
+
+Tracing uses OpenTelemetry and is off by default. It is switched on by one
+environment variable, read by both the API and the worker:
+
+| Variable | Effect |
+|---|---|
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | Send spans over OTLP gRPC to this address, e.g. `http://tempo.monitoring:4317` |
+| `OTEL_RESOURCE_ATTRIBUTES` | Extra attributes on every span, e.g. `deployment.environment.name=dev` |
+
+One order is one trace, although the API and the worker only talk through a
+Redis queue. The API stores its trace context (`traceparent`) with the order
+and the worker continues that trace when it picks the order up:
+
+```
+orderflow-api     POST /orders            1.2 ms
+orderflow-api       HSET EXPIRE LPUSH     0.3 ms
+orderflow-worker    process order       201.9 ms   (started 339 ms later: time in the queue)
+orderflow-worker      EXISTS              0.1 ms
+orderflow-worker      HSET                0.1 ms
+orderflow-worker      HSET                0.4 ms
+```
+
+Probes, metric scrapes and the worker's polling of the queue produce no
+traces: the three ops paths are excluded, and a sampler drops Redis calls
+that are not part of a request or an order.
+
 ## CI pipeline
 
 Defined in [`.github/workflows/ci.yml`](.github/workflows/ci.yml).

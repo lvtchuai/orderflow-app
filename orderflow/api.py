@@ -11,6 +11,7 @@ from typing import Annotated
 import redis.asyncio as redis
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
 from fastapi.responses import JSONResponse
+from opentelemetry import propagate
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from pydantic import BaseModel, Field
 from redis.exceptions import RedisError
@@ -119,19 +120,25 @@ orders = APIRouter(prefix="/orders", dependencies=[Depends(inject_faults)])
 @orders.post("", status_code=202)
 async def create_order(order: OrderIn, r: RedisDep, settings: SettingsDep):
     order_id = uuid.uuid4().hex
+    fields = {
+        "id": order_id,
+        "item": order.item,
+        "quantity": order.quantity,
+        "status": "pending",
+        "created_at": now_iso(),
+    }
+    # No HTTP call connects the API to the worker, so there is no header to
+    # carry the trace. The trace context travels with the order instead, and
+    # the worker continues the same trace when it picks the order up.
+    # With tracing off the carrier stays empty and nothing is stored.
+    carrier: dict[str, str] = {}
+    propagate.inject(carrier)
+    if "traceparent" in carrier:
+        fields["traceparent"] = carrier["traceparent"]
     # Save the order and queue it in one transaction, so there is never a
     # queued id without an order behind it.
     async with r.pipeline(transaction=True) as pipe:
-        pipe.hset(
-            order_key(order_id),
-            mapping={
-                "id": order_id,
-                "item": order.item,
-                "quantity": order.quantity,
-                "status": "pending",
-                "created_at": now_iso(),
-            },
-        )
+        pipe.hset(order_key(order_id), mapping=fields)
         # Orders expire, so Redis does not grow without bound.
         pipe.expire(order_key(order_id), settings.order_ttl_seconds)
         pipe.lpush(QUEUE_KEY, order_id)
@@ -146,6 +153,8 @@ async def get_order(order_id: str, r: RedisDep):
     if not order:
         raise HTTPException(status_code=404, detail="order not found")
     order["quantity"] = int(order["quantity"])
+    # Plumbing for tracing, not part of the order.
+    order.pop("traceparent", None)
     return order
 
 
