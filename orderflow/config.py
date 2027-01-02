@@ -13,6 +13,10 @@ from functools import lru_cache
 class Settings:
     redis_url: str
     app_version: str
+    # Which release this pod belongs to. In Kubernetes the chart sets it to
+    # the Rollout's pod template hash, which differs between the old and the
+    # new version even when both run the same image. Empty elsewhere.
+    app_revision: str
     log_level: str
     # Fault injection for the API, used to simulate a bad release.
     error_rate: float
@@ -40,6 +44,7 @@ def get_settings() -> Settings:
     return Settings(
         redis_url=os.getenv("REDIS_URL", "redis://localhost:6379/0"),
         app_version=os.getenv("APP_VERSION", "dev"),
+        app_revision=os.getenv("APP_REVISION", ""),
         log_level=os.getenv("LOG_LEVEL", "INFO").upper(),
         error_rate=_number("ERROR_RATE", 0, 0, 1),
         latency_ms=int(_number("LATENCY_MS", 0, 0, 60_000)),

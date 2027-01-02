@@ -6,11 +6,12 @@ import random
 import time
 import uuid
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import Annotated
 
 import redis.asyncio as redis
 from fastapi import APIRouter, Depends, FastAPI, HTTPException, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from opentelemetry import propagate
 from prometheus_client import CONTENT_TYPE_LATEST, Counter, Histogram, generate_latest
 from pydantic import BaseModel, Field
@@ -36,9 +37,12 @@ HTTP_DURATION = Histogram(
 )
 ORDERS_CREATED = Counter("orders_created_total", "Orders accepted and queued")
 
-# Probes and scrapes are excluded from request metrics and logs: they would
-# inflate the request rate and hide real user latency.
-OPS_PATHS = {"/healthz", "/readyz", "/metrics"}
+# Probes, scrapes and the demo page itself are excluded from request metrics
+# and logs: they would inflate the request rate and hide real user latency.
+# The requests the demo page sends to /orders are counted like any other.
+OPS_PATHS = {"/healthz", "/readyz", "/metrics", "/demo"}
+
+DEMO_PAGE = (Path(__file__).parent / "demo.html").read_text(encoding="utf-8")
 
 
 @asynccontextmanager
@@ -74,6 +78,12 @@ async def observe(request: Request, call_next):
     try:
         response = await call_next(request)
         status = response.status_code
+        # Every answer says who gave it, failures included. During a canary
+        # release this is how a client can tell the two versions apart.
+        settings = get_settings()
+        response.headers["X-App-Version"] = settings.app_version
+        if settings.app_revision:
+            response.headers["X-App-Revision"] = settings.app_revision
         return response
     finally:
         # Label by route template ("/orders/{order_id}"), never the raw URL:
@@ -164,6 +174,12 @@ app.include_router(orders)
 @app.get("/")
 async def root(settings: SettingsDep):
     return {"service": "orderflow-api", "version": settings.app_version}
+
+
+@app.get("/demo", response_class=HTMLResponse, include_in_schema=False)
+async def demo():
+    """A page that calls the API in a loop and draws who answered."""
+    return DEMO_PAGE
 
 
 @app.get("/healthz")

@@ -42,6 +42,7 @@ def test_redis_calls_are_children_of_the_request(client, spans):
 
 def test_probes_and_scrapes_leave_no_spans(client, spans):
     client.get("/healthz")
+    client.get("/demo")
     client.get("/readyz")
     client.get("/metrics")
 

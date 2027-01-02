@@ -1,0 +1,211 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>orderflow · live requests</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f7f7f5; --panel: #ffffff; --text: #1c1e21; --muted: #62676f; --line: #dfe1e5;
+    --fail: #c62828;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #15171a; --panel: #1d2024; --text: #e8e9eb; --muted: #9aa0a8; --line: #2e3238; --fail: #ef5350; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 24px; background: var(--bg); color: var(--text);
+    font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  main { max-width: 920px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  p.lead { margin: 0 0 20px; color: var(--muted); max-width: 70ch; }
+  section { background: var(--panel); border: 1px solid var(--line); border-radius: 8px; padding: 16px; margin-bottom: 16px; }
+  h2 { font-size: 13px; font-weight: 600; letter-spacing: .04em; text-transform: uppercase; color: var(--muted); margin: 0 0 12px; }
+  table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: right; padding: 6px 10px; border-bottom: 1px solid var(--line); }
+  th:first-child, td:first-child { text-align: left; }
+  th { font-weight: 600; color: var(--muted); font-size: 13px; }
+  tr:last-child td { border-bottom: 0; }
+  td.empty { text-align: left; color: var(--muted); }
+  .swatch { display: inline-block; width: 12px; height: 12px; border-radius: 3px; margin-right: 8px; vertical-align: -1px; }
+  code { font: 13px ui-monospace, SFMono-Regular, Menlo, monospace; }
+  .bad { color: var(--fail); font-weight: 600; }
+  #grid { display: flex; flex-wrap: wrap; gap: 3px; min-height: 120px; align-content: flex-start; }
+  .dot {
+    width: 14px; height: 14px; border-radius: 3px; font-size: 11px; line-height: 14px;
+    text-align: center; color: #fff; user-select: none;
+  }
+  /* A failure is hollow: the border keeps the version's colour, the cross is red. */
+  .dot.fail {
+    background: transparent !important; border: 2px solid var(--c);
+    color: var(--fail); font-weight: 700; line-height: 10px;
+  }
+  .legend { display: flex; flex-wrap: wrap; gap: 16px; margin-top: 12px; color: var(--muted); font-size: 13px; }
+  .legend .dot { display: inline-block; vertical-align: -2px; margin-right: 6px; }
+  .bar { display: flex; align-items: center; gap: 12px; margin-bottom: 12px; }
+  .bar h2 { margin: 0; flex: 1; }
+  button {
+    font: inherit; padding: 4px 12px; border-radius: 6px; cursor: pointer;
+    border: 1px solid var(--line); background: var(--bg); color: var(--text);
+  }
+</style>
+</head>
+<body>
+<main>
+  <h1>orderflow · live requests</h1>
+  <p class="lead">
+    This page reads one order from the API five times a second. Each square is one
+    request, coloured by the version that answered it. During a canary release two
+    colours appear; if the new version fails, its squares turn red and then vanish
+    when the release is rolled back.
+  </p>
+
+  <section>
+    <h2>Last 60 seconds</h2>
+    <table>
+      <thead>
+        <tr><th>Answered by</th><th>Requests</th><th>Share</th><th>Failed</th></tr>
+      </thead>
+      <tbody id="summary"><tr><td class="empty" colspan="4">Waiting for the first answers…</td></tr></tbody>
+    </table>
+  </section>
+
+  <section>
+    <div class="bar">
+      <h2>Last 300 requests, oldest first</h2>
+      <button id="toggle" type="button">Pause</button>
+    </div>
+    <div id="grid" aria-hidden="true"></div>
+    <div class="legend">
+      <span><span class="dot" style="background:#2f6fde"></span>answered</span>
+      <span><span class="dot fail" style="--c:#2f6fde">✕</span>failed (5xx), border shows which version</span>
+      <span><span class="dot" style="background:#6b7280">✕</span>no answer</span>
+    </div>
+  </section>
+</main>
+
+<script>
+(() => {
+  const INTERVAL_MS = 200;      // five requests a second
+  const KEEP = 300;             // squares on screen
+  const WINDOW_MS = 60000;      // summary window
+  // Colours that stay apart for colour-blind viewers. A failure is also
+  // marked with a cross, so it never depends on colour alone.
+  const PALETTE = ["#2f6fde", "#e8871e", "#1a9e8f", "#8a5cd1", "#b5548c", "#7a8b2a"];
+  const NO_ANSWER = "#6b7280";
+
+  const grid = document.getElementById("grid");
+  const summary = document.getElementById("summary");
+  const toggle = document.getElementById("toggle");
+  const colours = new Map();    // who answered -> colour
+  let samples = [];             // {at, who, failed}
+  let orderId = null;
+  let timer = null;
+
+  const colourOf = (who) => {
+    if (!colours.has(who)) colours.set(who, PALETTE[colours.size % PALETTE.length]);
+    return colours.get(who);
+  };
+
+  // URLs are relative to this page, so the demo also works behind a path
+  // prefix such as the Kubernetes API server's service proxy.
+  async function probe() {
+    let status = 0, version = "", revision = "";
+    try {
+      let response;
+      if (orderId === null) {
+        response = await fetch("orders", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ item: "demo", quantity: 1 }),
+          cache: "no-store",
+        });
+        if (response.status === 202) orderId = (await response.json()).id;
+      } else {
+        response = await fetch("orders/" + orderId, { cache: "no-store" });
+        // The order expired: create a new one on the next tick.
+        if (response.status === 404) orderId = null;
+      }
+      status = response.status;
+      version = response.headers.get("x-app-version") || "";
+      revision = response.headers.get("x-app-revision") || "";
+    } catch {
+      status = 0;               // connection refused, reset or timed out
+    }
+    record(status, version, revision);
+  }
+
+  function record(status, version, revision) {
+    const answered = status !== 0;
+    const failed = !answered || status >= 500;
+    // A bad release in this project is the same image with different
+    // settings, so the image version alone cannot tell old from new. The
+    // revision (the Rollout's pod template hash) can.
+    const who = !answered ? "no answer"
+      : revision ? "revision " + revision
+      : version ? "version " + version.slice(0, 12)
+      : "unknown";
+    samples.push({ at: Date.now(), who, failed });
+
+    const dot = document.createElement("div");
+    dot.className = "dot" + (failed && answered ? " fail" : "");
+    const colour = answered ? colourOf(who) : NO_ANSWER;
+    dot.style.background = colour;
+    dot.style.setProperty("--c", colour);
+    if (failed) dot.textContent = "✕";
+    dot.title = who + " · " + (answered ? "HTTP " + status : "no answer");
+    grid.appendChild(dot);
+    while (grid.childElementCount > KEEP) grid.firstElementChild.remove();
+  }
+
+  function render() {
+    const cutoff = Date.now() - WINDOW_MS;
+    samples = samples.filter((s) => s.at >= cutoff);
+    if (samples.length === 0) return;
+    const rows = new Map();
+    for (const s of samples) {
+      const row = rows.get(s.who) || { total: 0, failed: 0 };
+      row.total += 1;
+      if (s.failed) row.failed += 1;
+      rows.set(s.who, row);
+    }
+    const body = document.createDocumentFragment();
+    for (const [who, row] of [...rows].sort((a, b) => b[1].total - a[1].total)) {
+      const tr = document.createElement("tr");
+      const name = document.createElement("td");
+      const swatch = document.createElement("span");
+      swatch.className = "swatch";
+      swatch.style.background = who === "no answer" ? NO_ANSWER : colourOf(who);
+      const label = document.createElement("code");
+      label.textContent = who;
+      name.append(swatch, label);
+      const cell = (text, bad) => {
+        const td = document.createElement("td");
+        td.textContent = text;
+        if (bad) td.className = "bad";
+        return td;
+      };
+      const share = Math.round((100 * row.total) / samples.length);
+      const failedShare = Math.round((100 * row.failed) / row.total);
+      tr.append(name, cell(row.total), cell(share + "%"), cell(failedShare + "%", row.failed > 0));
+      body.appendChild(tr);
+    }
+    summary.replaceChildren(body);
+  }
+
+  function start() { timer = setInterval(probe, INTERVAL_MS); toggle.textContent = "Pause"; }
+  function stop() { clearInterval(timer); timer = null; toggle.textContent = "Resume"; }
+  toggle.addEventListener("click", () => (timer === null ? start() : stop()));
+  // A hidden tab throttles timers anyway; stop cleanly instead of sending
+  // a burst when it comes back.
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && timer !== null) stop();
+  });
+  setInterval(render, 1000);
+  start();
+})();
+</script>
+</body>
+</html>
