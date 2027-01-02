@@ -38,6 +38,32 @@ curl localhost:9100/metrics         # worker metrics
 | `GET /healthz` | Liveness: the process is up |
 | `GET /readyz` | Readiness: Redis is reachable |
 | `GET /metrics` | Prometheus metrics |
+| `GET /demo` | A page that calls the API five times a second and draws who answered |
+
+Every response carries `X-App-Version` (the image version). When `APP_REVISION` is set,
+responses also carry `X-App-Revision`. In Kubernetes the Helm chart sets it to the
+Rollout's pod template hash, which tells the old version from the new one during a
+canary release even when both run the same image.
+
+### The demo page
+
+`/demo` reads one order in a loop and draws each request as a square, coloured by the
+revision (or version) that answered it. A failed request is red with a cross and keeps
+an outline in its version's colour. A table above it shows each version's share of the
+last 60 seconds and how much of that failed.
+
+The page uses relative URLs, so it also works behind a path prefix. That matters in
+Kubernetes: `kubectl port-forward` connects to a single pod and would show one version
+only, while the API server's service proxy picks a pod per request:
+
+```bash
+kubectl proxy --port 8001
+# then open
+# http://localhost:8001/api/v1/namespaces/dev/services/orderflow-api:8000/proxy/demo
+```
+
+The page itself is left out of request metrics, logs and traces, like the probes. The
+requests it sends to `/orders` are real and are counted.
 
 ## Simulating a bad release
 

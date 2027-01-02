@@ -24,10 +24,10 @@ from opentelemetry.sdk.trace.sampling import (
 )
 from opentelemetry.trace import SpanKind
 
-# Probes and scrapes get no trace, for the same reason they get no request
-# metrics: they are not user traffic. Matched as regular expressions against
-# the request URL.
-EXCLUDED_URLS = "/healthz$,/readyz$,/metrics$"
+# Probes, scrapes and the demo page itself get no trace, for the same reason
+# they get no request metrics: they are not user traffic. Matched as regular
+# expressions against the request URL.
+EXCLUDED_URLS = "/healthz$,/readyz$,/metrics$,/demo$"
 
 
 class DropOrphanClientSpans(Sampler):
